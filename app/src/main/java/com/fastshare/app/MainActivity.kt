@@ -1,6 +1,8 @@
 package com.fastshare.app
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,20 +14,22 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.AdvertisingOptions
@@ -40,6 +44,10 @@ import com.google.android.gms.nearby.connection.Payload
 import com.google.android.gms.nearby.connection.PayloadCallback
 import com.google.android.gms.nearby.connection.PayloadTransferUpdate
 import com.google.android.gms.nearby.connection.Strategy
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -53,9 +61,9 @@ import java.util.concurrent.Executors
  * the link to Wi-Fi Direct / hotspot, which is what makes transfers fast.
  *
  * Protocol (very small):
- *   1. Sender sends a BYTES payload  "META|<filePayloadId>|<sizeBytes>|<fileName>"
- *   2. Sender sends the FILE payload (streamed straight from the content URI)
- *   3. Receiver copies the finished file to Downloads/FastShare using the real name
+ *   BYTES  "META|<filePayloadId>|<sizeBytes>|<fileName>"   sent just before a file
+ *   FILE   the file itself, streamed straight from the content URI
+ *   BYTES  "TEXT|<message>"                                 a text / link message
  */
 class MainActivity : AppCompatActivity() {
 
@@ -63,16 +71,21 @@ class MainActivity : AppCompatActivity() {
 
     private val client by lazy { Nearby.getConnectionsClient(this) }
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val prefs by lazy { getSharedPreferences("fastshare", MODE_PRIVATE) }
 
-    private lateinit var etName: EditText
-    private lateinit var btnSend: Button
-    private lateinit var btnReceive: Button
-    private lateinit var btnPick: Button
-    private lateinit var btnStop: Button
+    private lateinit var tvMyName: TextView
+    private lateinit var tvStateTitle: TextView
     private lateinit var tvStatus: TextView
-    private lateinit var tvDevices: TextView
+    private lateinit var progressSearch: View
+    private lateinit var roleRow: View
+    private lateinit var btnSend: View
+    private lateinit var btnReceive: View
+    private lateinit var btnStop: View
+    private lateinit var layoutConnected: View
+    private lateinit var layoutDevices: View
+    private lateinit var layoutTransfers: View
+    private lateinit var tvDevicesEmpty: TextView
     private lateinit var devicesList: LinearLayout
-    private lateinit var tvTransfers: TextView
     private lateinit var transfersList: LinearLayout
 
     private var mode = Mode.IDLE
@@ -85,10 +98,45 @@ class MainActivity : AppCompatActivity() {
     private val knownMeta = HashMap<Long, Pair<String, Long>>()
     private val pendingUris = ArrayList<Uri>()
 
-    // ---------------------------------------------------------------- lifecycle
+    // ------------------------------------------------------------- preferences
+
+    private var prefName: String
+        get() = prefs.getString("name", null)?.takeIf { it.isNotBlank() } ?: Build.MODEL.take(30)
+        set(v) {
+            prefs.edit().putString("name", v).apply()
+        }
+
+    private var prefConfirm: Boolean
+        get() = prefs.getBoolean("confirm", true)
+        set(v) {
+            prefs.edit().putBoolean("confirm", v).apply()
+        }
+
+    private var prefKeepOn: Boolean
+        get() = prefs.getBoolean("keepOn", true)
+        set(v) {
+            prefs.edit().putBoolean("keepOn", v).apply()
+        }
+
+    /** 0 = follow system, 1 = light, 2 = dark */
+    private var prefTheme: Int
+        get() = prefs.getInt("theme", 0)
+        set(v) {
+            prefs.edit().putInt("theme", v).apply()
+        }
+
+    private fun nightModeFor(theme: Int): Int = when (theme) {
+        1 -> AppCompatDelegate.MODE_NIGHT_NO
+        2 -> AppCompatDelegate.MODE_NIGHT_YES
+        else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+    }
+
+    // --------------------------------------------------------------- lifecycle
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppCompatDelegate.setDefaultNightMode(nightModeFor(prefTheme))
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
 
         val root = findViewById<View>(R.id.root)
@@ -98,24 +146,34 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        etName = findViewById(R.id.etName)
+        tvMyName = findViewById(R.id.tvMyName)
+        tvStateTitle = findViewById(R.id.tvStateTitle)
+        tvStatus = findViewById(R.id.tvStatus)
+        progressSearch = findViewById(R.id.progressSearch)
+        roleRow = findViewById(R.id.roleRow)
         btnSend = findViewById(R.id.btnSend)
         btnReceive = findViewById(R.id.btnReceive)
-        btnPick = findViewById(R.id.btnPick)
         btnStop = findViewById(R.id.btnStop)
-        tvStatus = findViewById(R.id.tvStatus)
-        tvDevices = findViewById(R.id.tvDevices)
+        layoutConnected = findViewById(R.id.layoutConnected)
+        layoutDevices = findViewById(R.id.layoutDevices)
+        layoutTransfers = findViewById(R.id.layoutTransfers)
+        tvDevicesEmpty = findViewById(R.id.tvDevicesEmpty)
         devicesList = findViewById(R.id.devicesList)
-        tvTransfers = findViewById(R.id.tvTransfers)
         transfersList = findViewById(R.id.transfersList)
-
-        etName.setText(Build.MODEL.take(30))
 
         btnReceive.setOnClickListener { ensurePermissions { startReceiving() } }
         btnSend.setOnClickListener { ensurePermissions { startDiscovering() } }
-        btnPick.setOnClickListener { pickFiles.launch(arrayOf("*/*")) }
         btnStop.setOnClickListener { stopEverything() }
+        findViewById<View>(R.id.btnDisconnect).setOnClickListener { stopEverything() }
+        findViewById<View>(R.id.btnSettings).setOnClickListener { showSettings() }
+        findViewById<View>(R.id.btnPhotos).setOnClickListener {
+            pickFiles.launch(arrayOf("image/*", "video/*"))
+        }
+        findViewById<View>(R.id.btnFiles).setOnClickListener { pickFiles.launch(arrayOf("*/*")) }
+        findViewById<View>(R.id.btnText).setOnClickListener { showSendText() }
+        findViewById<View>(R.id.btnClear).setOnClickListener { clearFinished() }
 
+        setStatus("On one phone tap Receive, on the other tap Send.")
         refreshUi()
         handleIncomingIntent(intent)
     }
@@ -147,28 +205,28 @@ class MainActivity : AppCompatActivity() {
             if (result.values.all { it }) {
                 action?.invoke()
             } else {
-                setStatus("Permissions are required for nearby sharing. Please allow them and try again.")
+                showPermissionHelp()
             }
         }
 
-    private fun requiredPermissions(): List<String> = when {
-        Build.VERSION.SDK_INT >= 33 -> listOf(
-            Manifest.permission.BLUETOOTH_ADVERTISE,
-            Manifest.permission.BLUETOOTH_CONNECT,
-            Manifest.permission.BLUETOOTH_SCAN,
-            Manifest.permission.NEARBY_WIFI_DEVICES
+    /**
+     * Google's Nearby service insists on location permission on every Android version
+     * (it reports 8034 MISSING_PERMISSION_ACCESS_COARSE_LOCATION without it), in addition to
+     * the Bluetooth / Nearby-devices permissions of newer Android versions.
+     */
+    private fun requiredPermissions(): List<String> {
+        val p = mutableListOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
         )
-        Build.VERSION.SDK_INT >= 31 -> listOf(
-            Manifest.permission.BLUETOOTH_ADVERTISE,
-            Manifest.permission.BLUETOOTH_CONNECT,
-            Manifest.permission.BLUETOOTH_SCAN,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        )
-        Build.VERSION.SDK_INT >= 29 -> listOf(Manifest.permission.ACCESS_FINE_LOCATION)
-        else -> listOf(
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.WRITE_EXTERNAL_STORAGE
-        )
+        if (Build.VERSION.SDK_INT >= 31) {
+            p += Manifest.permission.BLUETOOTH_ADVERTISE
+            p += Manifest.permission.BLUETOOTH_CONNECT
+            p += Manifest.permission.BLUETOOTH_SCAN
+        }
+        if (Build.VERSION.SDK_INT >= 33) p += Manifest.permission.NEARBY_WIFI_DEVICES
+        if (Build.VERSION.SDK_INT < 29) p += Manifest.permission.WRITE_EXTERNAL_STORAGE
+        return p
     }
 
     private fun ensurePermissions(action: () -> Unit) {
@@ -180,6 +238,36 @@ class MainActivity : AppCompatActivity() {
         } else {
             pendingAction = action
             permissionLauncher.launch(missing.toTypedArray())
+        }
+    }
+
+    private fun showPermissionHelp() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Permissions needed")
+            .setMessage(
+                "FastShare needs Location and Nearby devices access to find phones around you. " +
+                    "It never reads or stores your location.\n\n" +
+                    "Open Settings → Permissions and allow them."
+            )
+            .setPositiveButton("Open settings") { _, _ ->
+                startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+                )
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    private fun explain(e: Exception, what: String): String {
+        val m = e.message ?: ""
+        return when {
+            m.contains("MISSING_PERMISSION") -> {
+                showPermissionHelp()
+                "A permission is missing. Allow Location and Nearby devices in Settings, then try again."
+            }
+            m.contains("8007") || m.contains("RADIO") ->
+                "Turn on Bluetooth and Wi-Fi (and Location), then try again."
+            else -> "$what: $m"
         }
     }
 
@@ -206,9 +294,6 @@ class MainActivity : AppCompatActivity() {
 
     // ------------------------------------------------------ advertise / discover
 
-    private fun deviceName(): String =
-        etName.text.toString().trim().ifEmpty { Build.MODEL.take(30) }
-
     private fun resetNearby() {
         client.stopAdvertising()
         client.stopDiscovery()
@@ -221,35 +306,35 @@ class MainActivity : AppCompatActivity() {
     private fun startReceiving() {
         resetNearby()
         mode = Mode.ADVERTISING
+        setStatus("Visible as \"${prefName}\". On the other phone tap Send and choose this device.")
         refreshUi()
-        setStatus("Waiting for a sender…\nOn the other phone tap Send and choose \"${deviceName()}\".")
         val options = AdvertisingOptions.Builder().setStrategy(STRATEGY).build()
-        client.startAdvertising(deviceName(), SERVICE_ID, connectionCallback, options)
+        client.startAdvertising(prefName, SERVICE_ID, connectionCallback, options)
             .addOnFailureListener { e ->
                 mode = Mode.IDLE
                 refreshUi()
-                setStatus("Could not start receiving: ${e.message}\nMake sure Bluetooth, Wi-Fi and Location are on.")
+                setStatus(explain(e, "Could not start receiving"))
             }
     }
 
     private fun startDiscovering() {
         resetNearby()
         mode = Mode.DISCOVERING
+        setStatus("Looking for phones that are on Receive…")
         refreshUi()
-        setStatus("Searching for nearby phones…\nOn the other phone open FastShare and tap Receive.")
         val options = DiscoveryOptions.Builder().setStrategy(STRATEGY).build()
         client.startDiscovery(SERVICE_ID, discoveryCallback, options)
             .addOnFailureListener { e ->
                 mode = Mode.IDLE
                 refreshUi()
-                setStatus("Could not start searching: ${e.message}\nMake sure Bluetooth, Wi-Fi and Location are on.")
+                setStatus(explain(e, "Could not start searching"))
             }
     }
 
     private fun connectTo(endpointId: String, name: String) {
         setStatus("Connecting to $name…")
-        client.requestConnection(deviceName(), endpointId, connectionCallback)
-            .addOnFailureListener { e -> setStatus("Could not connect to $name: ${e.message}") }
+        client.requestConnection(prefName, endpointId, connectionCallback)
+            .addOnFailureListener { e -> setStatus(explain(e, "Could not connect to $name")) }
     }
 
     private fun stopEverything() {
@@ -274,7 +359,12 @@ class MainActivity : AppCompatActivity() {
         @Suppress("DEPRECATION")
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
             val name = info.endpointName
-            AlertDialog.Builder(this@MainActivity)
+            if (!prefConfirm) {
+                connectedName = name
+                client.acceptConnection(endpointId, payloadCallback)
+                return
+            }
+            MaterialAlertDialogBuilder(this@MainActivity)
                 .setTitle("Connect to $name?")
                 .setMessage("Check that this code is the same on both phones:\n\n${info.authenticationToken}")
                 .setCancelable(false)
@@ -293,11 +383,11 @@ class MainActivity : AppCompatActivity() {
                     client.stopDiscovery()
                     connectedId = endpointId
                     mode = Mode.CONNECTED
-                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    applyKeepScreenOn()
                     discovered.clear()
                     rebuildDevices()
-                    refreshUi()
                     setStatus("Connected to $connectedName. Keep this screen open while sending.")
+                    refreshUi()
                     if (pendingUris.isNotEmpty()) {
                         val list = pendingUris.toList()
                         pendingUris.clear()
@@ -329,8 +419,16 @@ class MainActivity : AppCompatActivity() {
         rebuildDevices()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         transfers.values.filter { !it.finished }.forEach { finish(it, "Interrupted", false) }
-        refreshUi()
         setStatus(message)
+        refreshUi()
+    }
+
+    private fun applyKeepScreenOn() {
+        if (mode == Mode.CONNECTED && prefKeepOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     // ----------------------------------------------------------------- sending
@@ -383,6 +481,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showSendText() {
+        val endpoint = connectedId ?: return
+        val input = EditText(this).apply {
+            hint = "Type a message or paste a link"
+            minLines = 3
+            maxLines = 8
+            setPadding(dp(24), dp(16), dp(24), dp(16))
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Send text")
+            .setView(input)
+            .setPositiveButton("Send") { _, _ ->
+                val text = input.text.toString().trim()
+                if (text.isNotEmpty()) sendText(endpoint, text)
+            }
+            .setNeutralButton("Paste") { _, _ ->
+                val cm = getSystemService(ClipboardManager::class.java)
+                val pasted = cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+                if (pasted.isNotEmpty()) sendText(endpoint, pasted) else toast("Clipboard is empty")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun sendText(endpoint: String, text: String) {
+        val bytes = "TEXT|$text".toByteArray(Charsets.UTF_8)
+        if (bytes.size > MAX_TEXT_BYTES) {
+            toast("Text is too long (max about 30 KB). Send it as a file instead.")
+            return
+        }
+        client.sendPayload(endpoint, Payload.fromBytes(bytes))
+        addTextCard("Text sent", text)
+    }
+
     // --------------------------------------------------------------- receiving
 
     private val payloadCallback = object : PayloadCallback() {
@@ -419,19 +552,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleBytes(bytes: ByteArray?) {
         val text = bytes?.toString(Charsets.UTF_8) ?: return
-        if (!text.startsWith("META|")) return
-        val parts = text.split("|", limit = 4)
-        if (parts.size < 4) return
-        val id = parts[1].toLongOrNull() ?: return
-        val size = parts[2].toLongOrNull() ?: -1L
-        val name = parts[3]
-        knownMeta[id] = name to size
-        transfers[id]?.let { t ->
-            t.name = name
-            t.nameKnown = true
-            if (size > 0) t.total = size
-            updateTitle(t)
-            tryFinalize(t)
+        when {
+            text.startsWith("TEXT|") -> {
+                addTextCard("Text from $connectedName", text.removePrefix("TEXT|"))
+                toast("Message received")
+            }
+            text.startsWith("META|") -> {
+                val parts = text.split("|", limit = 4)
+                if (parts.size < 4) return
+                val id = parts[1].toLongOrNull() ?: return
+                val size = parts[2].toLongOrNull() ?: -1L
+                val name = parts[3]
+                knownMeta[id] = name to size
+                transfers[id]?.let { t ->
+                    t.name = name
+                    t.nameKnown = true
+                    if (size > 0) t.total = size
+                    updateTitle(t)
+                    tryFinalize(t)
+                }
+            }
         }
     }
 
@@ -460,6 +600,7 @@ class MainActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 if (saved != null) {
+                    t.savedUri = saved.second
                     finish(t, "Saved to Downloads/FastShare • ${fmt(t.total)} • avg ${fmt(avgSpeed(t, t.total))}/s", true)
                 } else {
                     finish(t, "Received, but could not save the file", false)
@@ -468,12 +609,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Returns the saved display name and (on Android 10+) its content Uri. */
     @Suppress("DEPRECATION")
-    private fun copyToDownloads(t: Transfer): String? {
+    private fun copyToDownloads(t: Transfer): Pair<String, Uri?>? {
         val payload = t.payload ?: return null
         val received = payload.asFile() ?: return null
         val pfd = received.asParcelFileDescriptor()
         val name = sanitizeName(t.name)
+        var savedUri: Uri? = null
 
         ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -489,6 +632,7 @@ class MainActivity : AppCompatActivity() {
                     out.use { input.copyTo(it, 1 shl 20) }
                     val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                     contentResolver.update(uri, done, null, null)
+                    savedUri = uri
                 } catch (e: Exception) {
                     contentResolver.delete(uri, null, null)
                     throw e
@@ -508,7 +652,7 @@ class MainActivity : AppCompatActivity() {
             received.asJavaFile()?.delete()
         } catch (_: Throwable) {
         }
-        return name
+        return name to savedUri
     }
 
     private fun sanitizeName(raw: String): String {
@@ -530,6 +674,59 @@ class MainActivity : AppCompatActivity() {
         return f
     }
 
+    // ---------------------------------------------------------------- settings
+
+    private fun showSettings() {
+        val v = layoutInflater.inflate(R.layout.dialog_settings, null)
+        val sName = v.findViewById<EditText>(R.id.sName)
+        val swConfirm = v.findViewById<MaterialSwitch>(R.id.swConfirm)
+        val swKeepOn = v.findViewById<MaterialSwitch>(R.id.swKeepOn)
+        val cgTheme = v.findViewById<ChipGroup>(R.id.cgTheme)
+
+        sName.setText(prefName)
+        sName.isEnabled = mode == Mode.IDLE
+        swConfirm.isChecked = prefConfirm
+        swKeepOn.isChecked = prefKeepOn
+        cgTheme.check(
+            when (prefTheme) {
+                1 -> R.id.chipLight
+                2 -> R.id.chipDark
+                else -> R.id.chipSystem
+            }
+        )
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Settings")
+            .setView(v)
+            .setPositiveButton("Save") { _, _ ->
+                if (mode == Mode.IDLE) {
+                    val n = sName.text.toString().trim()
+                    if (n.isNotEmpty()) prefName = n
+                }
+                prefConfirm = swConfirm.isChecked
+                prefKeepOn = swKeepOn.isChecked
+                applyKeepScreenOn()
+
+                val newTheme = when (cgTheme.checkedChipId) {
+                    R.id.chipLight -> 1
+                    R.id.chipDark -> 2
+                    else -> 0
+                }
+                if (newTheme != prefTheme) {
+                    prefTheme = newTheme
+                    if (mode == Mode.IDLE && transfers.isEmpty()) {
+                        AppCompatDelegate.setDefaultNightMode(nightModeFor(newTheme))
+                        recreate()
+                    } else {
+                        toast("Theme will change next time you open FastShare")
+                    }
+                }
+                refreshUi()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     // ---------------------------------------------------------------------- UI
 
     private inner class Transfer(val id: Long, val incoming: Boolean) {
@@ -541,36 +738,73 @@ class MainActivity : AppCompatActivity() {
         var received = false
         var saving = false
         var finished = false
+        var savedUri: Uri? = null
         val startedAt = SystemClock.elapsedRealtime()
         var lastUiAt = 0L
 
-        val title = TextView(this@MainActivity).apply { textSize = 15f }
-        val bar = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 1000
+        val view: View = layoutInflater.inflate(R.layout.item_transfer, transfersList, false)
+        val icon: ImageView = view.findViewById(R.id.ivDir)
+        val title: TextView = view.findViewById(R.id.tvName)
+        val info: TextView = view.findViewById(R.id.tvInfo)
+        val bar: LinearProgressIndicator = view.findViewById(R.id.progress)
+        val action: Button = view.findViewById(R.id.btnAction)
+
+        init {
+            icon.setImageResource(if (incoming) R.drawable.ic_receive else R.drawable.ic_send)
+            bar.max = 1000
+            action.setOnClickListener { onTransferAction(this) }
         }
-        val info = TextView(this@MainActivity).apply { textSize = 12f }
-        val view = LinearLayout(this@MainActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = dp(12)
-            setPadding(pad, pad, pad, pad)
-            setBackgroundResource(R.drawable.card_bg)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-            addView(title)
-            addView(bar)
-            addView(info)
+    }
+
+    private fun onTransferAction(t: Transfer) {
+        if (!t.finished) {
+            client.cancelPayload(t.id)
+        } else {
+            t.savedUri?.let { openFile(it) }
+        }
+    }
+
+    private fun openFile(uri: Uri) {
+        try {
+            val open = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, contentResolver.getType(uri) ?: "*/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(open)
+        } catch (e: Exception) {
+            toast("No app found to open this file. Find it in Downloads/FastShare.")
         }
     }
 
     private fun addTransferView(t: Transfer) {
-        tvTransfers.visibility = View.VISIBLE
+        layoutTransfers.visibility = View.VISIBLE
         transfersList.addView(t.view, 0)
     }
 
+    private fun addTextCard(label: String, text: String) {
+        val v = layoutInflater.inflate(R.layout.item_text, transfersList, false)
+        v.findViewById<TextView>(R.id.tvTextLabel).text = label
+        v.findViewById<TextView>(R.id.tvTextBody).text = text
+        v.findViewById<View>(R.id.btnCopy).setOnClickListener {
+            val cm = getSystemService(ClipboardManager::class.java)
+            cm?.setPrimaryClip(ClipData.newPlainText("FastShare", text))
+            toast("Copied")
+        }
+        v.tag = "done"
+        layoutTransfers.visibility = View.VISIBLE
+        transfersList.addView(v, 0)
+    }
+
+    private fun clearFinished() {
+        for (i in transfersList.childCount - 1 downTo 0) {
+            if (transfersList.getChildAt(i).tag == "done") transfersList.removeViewAt(i)
+        }
+        transfers.entries.removeAll { it.value.finished }
+        if (transfersList.childCount == 0) layoutTransfers.visibility = View.GONE
+    }
+
     private fun updateTitle(t: Transfer) {
-        t.title.text = (if (t.incoming) "↓  " else "↑  ") + t.name
+        t.title.text = t.name
     }
 
     private fun updateProgress(t: Transfer, transferred: Long, force: Boolean) {
@@ -578,13 +812,12 @@ class MainActivity : AppCompatActivity() {
         if (!force && now - t.lastUiAt < 200) return
         t.lastUiAt = now
         if (t.total > 0) {
-            t.bar.isIndeterminate = false
             t.bar.progress = ((transferred * 1000) / t.total).toInt().coerceIn(0, 1000)
-        } else {
-            t.bar.isIndeterminate = true
         }
+        val speed = avgSpeed(t, transferred)
         val totalText = if (t.total > 0) " / ${fmt(t.total)}" else ""
-        t.info.text = "${fmt(transferred)}$totalText • ${fmt(avgSpeed(t, transferred))}/s"
+        val eta = if (t.total > transferred && speed > 0) " • ${fmtTime((t.total - transferred) / speed)} left" else ""
+        t.info.text = "${fmt(transferred)}$totalText • ${fmt(speed)}/s$eta"
     }
 
     private fun avgSpeed(t: Transfer, bytes: Long): Long {
@@ -594,9 +827,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun finish(t: Transfer, message: String, ok: Boolean) {
         t.finished = true
-        t.bar.isIndeterminate = false
         if (ok) t.bar.progress = 1000
         t.info.text = (if (ok) "✓ " else "✗ ") + message
+        if (ok && t.savedUri != null) {
+            t.action.text = "Open"
+            t.action.visibility = View.VISIBLE
+        } else {
+            t.action.visibility = View.GONE
+        }
+        t.view.tag = "done"
         closeQuietly(t)
     }
 
@@ -611,36 +850,39 @@ class MainActivity : AppCompatActivity() {
     private fun rebuildDevices() {
         devicesList.removeAllViews()
         for ((id, name) in discovered) {
-            val b = Button(this).apply {
-                text = "📱  $name"
-                isAllCaps = false
-                setOnClickListener { connectTo(id, name) }
-            }
-            devicesList.addView(
-                b,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-            )
+            val v = layoutInflater.inflate(R.layout.item_device, devicesList, false)
+            v.findViewById<TextView>(R.id.tvAvatar).text =
+                name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+            v.findViewById<TextView>(R.id.tvDeviceName).text = name
+            v.setOnClickListener { connectTo(id, name) }
+            devicesList.addView(v)
         }
+        tvDevicesEmpty.visibility = if (discovered.isEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun refreshUi() {
-        val idle = mode == Mode.IDLE
-        btnSend.isEnabled = idle
-        btnReceive.isEnabled = idle
-        etName.isEnabled = idle
-        btnPick.visibility = if (mode == Mode.CONNECTED) View.VISIBLE else View.GONE
-        btnStop.visibility = if (idle) View.GONE else View.VISIBLE
-        btnStop.text = if (mode == Mode.CONNECTED) "Disconnect" else "Stop"
-        val showDevices = mode == Mode.DISCOVERING
-        tvDevices.visibility = if (showDevices) View.VISIBLE else View.GONE
-        devicesList.visibility = if (showDevices) View.VISIBLE else View.GONE
+        tvMyName.text = "Visible as ${prefName}"
+        roleRow.visibility = if (mode == Mode.IDLE) View.VISIBLE else View.GONE
+        btnStop.visibility =
+            if (mode == Mode.ADVERTISING || mode == Mode.DISCOVERING) View.VISIBLE else View.GONE
+        layoutConnected.visibility = if (mode == Mode.CONNECTED) View.VISIBLE else View.GONE
+        layoutDevices.visibility = if (mode == Mode.DISCOVERING) View.VISIBLE else View.GONE
+        progressSearch.visibility =
+            if (mode == Mode.ADVERTISING || mode == Mode.DISCOVERING) View.VISIBLE else View.GONE
+        tvStateTitle.text = when (mode) {
+            Mode.IDLE -> "Ready"
+            Mode.ADVERTISING -> "Waiting to receive"
+            Mode.DISCOVERING -> "Searching nearby"
+            Mode.CONNECTED -> "Connected"
+        }
     }
 
     private fun setStatus(text: String) {
         tvStatus.text = text
+    }
+
+    private fun toast(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -657,8 +899,12 @@ class MainActivity : AppCompatActivity() {
         return String.format(Locale.US, "%.1f %s", v, units[i])
     }
 
+    private fun fmtTime(secs: Long): String =
+        if (secs < 60) "${secs}s" else String.format(Locale.US, "%d:%02d min", secs / 60, secs % 60)
+
     companion object {
         private const val SERVICE_ID = "com.fastshare.app.v1"
+        private const val MAX_TEXT_BYTES = 30 * 1024
 
         /** One-to-one link: lets Nearby pick the highest-bandwidth medium (Wi-Fi Direct / hotspot). */
         private val STRATEGY = Strategy.P2P_POINT_TO_POINT
