@@ -51,6 +51,20 @@
             android:layout_marginTop="12dp"
             android:text="Keep screen on while connected" />
 
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/swSpeed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Max speed mode" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Lets FastShare switch Wi-Fi to a direct phone-to-phone link for much higher speed. Your internet may pause during transfers. Turn off to keep internet (slower)."
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="12sp" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

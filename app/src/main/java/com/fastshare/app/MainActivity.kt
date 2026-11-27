@@ -1,12 +1,14 @@
 package com.fastshare.app
 
 import android.Manifest
+import android.bluetooth.BluetoothManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -33,9 +35,12 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.AdvertisingOptions
+import com.google.android.gms.nearby.connection.BandwidthInfo
 import com.google.android.gms.nearby.connection.ConnectionInfo
 import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback
+import com.google.android.gms.nearby.connection.ConnectionOptions
 import com.google.android.gms.nearby.connection.ConnectionResolution
+import com.google.android.gms.nearby.connection.ConnectionType
 import com.google.android.gms.nearby.connection.ConnectionsStatusCodes
 import com.google.android.gms.nearby.connection.DiscoveredEndpointInfo
 import com.google.android.gms.nearby.connection.DiscoveryOptions
@@ -51,6 +56,8 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -76,6 +83,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvMyName: TextView
     private lateinit var tvStateTitle: TextView
     private lateinit var tvStatus: TextView
+    private lateinit var tvLink: TextView
     private lateinit var progressSearch: View
     private lateinit var roleRow: View
     private lateinit var btnSend: View
@@ -98,7 +106,24 @@ class MainActivity : AppCompatActivity() {
     private val knownMeta = HashMap<Long, Pair<String, Long>>()
     private val pendingUris = ArrayList<Uri>()
 
+    /** Files wait here and are sent strictly one at a time (parallel sends slow each other down). */
+    private val sendQueue = ArrayDeque<Uri>()
+    private var activeSend: Transfer? = null
+
+    /** Last link quality reported by Nearby (null until the first report). */
+    private var linkQuality: Int? = null
+
     // ------------------------------------------------------------- preferences
+
+    private var prefSpeed: Boolean
+        get() = prefs.getBoolean("speed", true)
+        set(v) {
+            prefs.edit().putBoolean("speed", v).apply()
+        }
+
+    private val connectionType: Int
+        get() = if (prefSpeed) ConnectionType.DISRUPTIVE else ConnectionType.BALANCED
+
 
     private var prefName: String
         get() = prefs.getString("name", null)?.takeIf { it.isNotBlank() } ?: Build.MODEL.take(30)
@@ -149,6 +174,7 @@ class MainActivity : AppCompatActivity() {
         tvMyName = findViewById(R.id.tvMyName)
         tvStateTitle = findViewById(R.id.tvStateTitle)
         tvStatus = findViewById(R.id.tvStatus)
+        tvLink = findViewById(R.id.tvLink)
         progressSearch = findViewById(R.id.progressSearch)
         roleRow = findViewById(R.id.roleRow)
         btnSend = findViewById(R.id.btnSend)
@@ -161,8 +187,8 @@ class MainActivity : AppCompatActivity() {
         devicesList = findViewById(R.id.devicesList)
         transfersList = findViewById(R.id.transfersList)
 
-        btnReceive.setOnClickListener { ensurePermissions { startReceiving() } }
-        btnSend.setOnClickListener { ensurePermissions { startDiscovering() } }
+        btnReceive.setOnClickListener { ensurePermissions { ensureRadios { startReceiving() } } }
+        btnSend.setOnClickListener { ensurePermissions { ensureRadios { startDiscovering() } } }
         btnStop.setOnClickListener { stopEverything() }
         findViewById<View>(R.id.btnDisconnect).setOnClickListener { stopEverything() }
         findViewById<View>(R.id.btnSettings).setOnClickListener { showSettings() }
@@ -192,17 +218,89 @@ class MainActivity : AppCompatActivity() {
             client.stopAllEndpoints()
         } catch (_: Exception) {
         }
+        stopKeepAlive()
         transfers.values.forEach { closeQuietly(it) }
         ioExecutor.shutdown()
+    }
+
+    // -------------------------------------------------- keep-alive & radio checks
+
+    private fun startKeepAlive() {
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, TransferService::class.java))
+        } catch (_: Exception) {
+            // Transfers still work while the app is open.
+        }
+    }
+
+    private fun stopKeepAlive() {
+        try {
+            stopService(Intent(this, TransferService::class.java))
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Bluetooth finds the other phone, but the fast data link needs Wi-Fi switched on. Nearby is
+     * also about to stop switching radios on by itself, so we check and ask the user.
+     */
+    private fun ensureRadios(action: () -> Unit) {
+        val wifiOn = getSystemService(WifiManager::class.java)?.isWifiEnabled ?: true
+        val btOn = getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled ?: true
+        if (wifiOn && btOn) {
+            action()
+            return
+        }
+        val what = when {
+            !wifiOn && !btOn -> "Wi-Fi and Bluetooth"
+            !wifiOn -> "Wi-Fi"
+            else -> "Bluetooth"
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Turn on $what")
+            .setMessage(
+                "Bluetooth finds the other phone and Wi-Fi carries the fast transfer. " +
+                    "Turn both on, on both phones. You do not need to be connected to a Wi-Fi network. " +
+                    "Without Wi-Fi, large files can be extremely slow."
+            )
+            .setPositiveButton("Open settings") { _, _ ->
+                try {
+                    startActivity(
+                        Intent(if (!wifiOn) Settings.ACTION_WIFI_SETTINGS else Settings.ACTION_BLUETOOTH_SETTINGS)
+                    )
+                } catch (_: Exception) {
+                }
+            }
+            .setNeutralButton("Continue anyway") { _, _ -> action() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun updateLink() {
+        if (mode != Mode.CONNECTED) {
+            tvLink.visibility = View.GONE
+            return
+        }
+        tvLink.visibility = View.VISIBLE
+        val q = linkQuality
+        val base = when {
+            q == null -> "Checking link speed…"
+            q == BandwidthInfo.Quality.LOW ->
+                "⚠ Slow link (Bluetooth). Make sure Wi-Fi is ON on both phones; it should speed up shortly."
+            else -> "⚡ Fast link"
+        }
+        val waiting = sendQueue.size
+        tvLink.text = if (waiting > 0) "$base • $waiting file(s) waiting" else base
     }
 
     // -------------------------------------------------------------- permissions
 
     private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
             val action = pendingAction
             pendingAction = null
-            if (result.values.all { it }) {
+            // Only the permissions Nearby really needs must be granted (not notifications).
+            if (requiredPermissions().all { isGranted(it) }) {
                 action?.invoke()
             } else {
                 showPermissionHelp()
@@ -229,15 +327,19 @@ class MainActivity : AppCompatActivity() {
         return p
     }
 
+    private fun isGranted(p: String) =
+        ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+
     private fun ensurePermissions(action: () -> Unit) {
-        val missing = requiredPermissions().filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-        }
-        if (missing.isEmpty()) {
+        val missing = requiredPermissions().filter { !isGranted(it) }
+        // Notifications are optional: they only show the "connected" notification.
+        val askNotif = Build.VERSION.SDK_INT >= 33 && !isGranted(Manifest.permission.POST_NOTIFICATIONS)
+        if (missing.isEmpty() && !askNotif) {
             action()
         } else {
             pendingAction = action
-            permissionLauncher.launch(missing.toTypedArray())
+            val ask = if (askNotif) missing + Manifest.permission.POST_NOTIFICATIONS else missing
+            permissionLauncher.launch(ask.toTypedArray())
         }
     }
 
@@ -308,7 +410,10 @@ class MainActivity : AppCompatActivity() {
         mode = Mode.ADVERTISING
         setStatus("Visible as \"${prefName}\". On the other phone tap Send and choose this device.")
         refreshUi()
-        val options = AdvertisingOptions.Builder().setStrategy(STRATEGY).build()
+        val options = AdvertisingOptions.Builder()
+            .setStrategy(STRATEGY)
+            .setConnectionType(connectionType)
+            .build()
         client.startAdvertising(prefName, SERVICE_ID, connectionCallback, options)
             .addOnFailureListener { e ->
                 mode = Mode.IDLE
@@ -333,13 +438,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun connectTo(endpointId: String, name: String) {
         setStatus("Connecting to $name…")
-        client.requestConnection(prefName, endpointId, connectionCallback)
+        val options = ConnectionOptions.Builder().setConnectionType(connectionType).build()
+        client.requestConnection(prefName, endpointId, connectionCallback, options)
             .addOnFailureListener { e -> setStatus(explain(e, "Could not connect to $name")) }
     }
 
     private fun stopEverything() {
         connectedId?.let { client.disconnectFromEndpoint(it) }
-        onLinkDown("Stopped.")
+        onLinkDown("Stopped.", keepQueue = false)
     }
 
     private val discoveryCallback = object : EndpointDiscoveryCallback() {
@@ -383,10 +489,12 @@ class MainActivity : AppCompatActivity() {
                     client.stopDiscovery()
                     connectedId = endpointId
                     mode = Mode.CONNECTED
+                    linkQuality = null
                     applyKeepScreenOn()
+                    startKeepAlive()
                     discovered.clear()
                     rebuildDevices()
-                    setStatus("Connected to $connectedName. Keep this screen open while sending.")
+                    setStatus("Connected to $connectedName.")
                     refreshUi()
                     if (pendingUris.isNotEmpty()) {
                         val list = pendingUris.toList()
@@ -401,12 +509,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        override fun onBandwidthChanged(endpointId: String, bandwidthInfo: BandwidthInfo) {
+            linkQuality = bandwidthInfo.quality
+            updateLink()
+        }
+
         override fun onDisconnected(endpointId: String) {
-            onLinkDown("Disconnected.")
+            onLinkDown("Disconnected.", keepQueue = true)
         }
     }
 
-    private fun onLinkDown(message: String) {
+    private fun onLinkDown(message: String, keepQueue: Boolean) {
         try {
             client.stopAdvertising()
             client.stopDiscovery()
@@ -415,11 +528,27 @@ class MainActivity : AppCompatActivity() {
         }
         connectedId = null
         mode = Mode.IDLE
+        linkQuality = null
         discovered.clear()
         rebuildDevices()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        stopKeepAlive()
+
+        // Files that were mid-transfer or waiting are kept and re-sent automatically on reconnect.
+        val unfinished = transfers.values.filter { !it.finished && !it.incoming }.mapNotNull { it.uri }
+        if (keepQueue) {
+            pendingUris.addAll(0, unfinished + sendQueue.toList())
+            // They are re-sent automatically on reconnect, so no manual "Retry" (it would send twice).
+            transfers.values.filter { !it.finished && !it.incoming }.forEach { it.uri = null }
+        }
+        sendQueue.clear()
+        activeSend = null
+
         transfers.values.filter { !it.finished }.forEach { finish(it, "Interrupted", false) }
-        setStatus(message)
+        val kept = if (keepQueue && pendingUris.isNotEmpty()) {
+            "\n${pendingUris.size} file(s) will be sent when you reconnect."
+        } else ""
+        setStatus(message + kept)
         refreshUi()
     }
 
@@ -434,13 +563,23 @@ class MainActivity : AppCompatActivity() {
     // ----------------------------------------------------------------- sending
 
     private fun sendUris(uris: List<Uri>) {
-        val endpoint = connectedId
-        if (endpoint == null) {
+        if (connectedId == null) {
             pendingUris.addAll(uris)
             setStatus("${pendingUris.size} file(s) ready. Tap Send to find the other phone (it must tap Receive).")
             return
         }
-        uris.forEach { sendOne(endpoint, it) }
+        sendQueue.addAll(uris)
+        pumpQueue()
+    }
+
+    /** Starts the next queued file, but only when nothing else is being sent. */
+    private fun pumpQueue() {
+        val endpoint = connectedId
+        if (endpoint != null && activeSend == null) {
+            val next = sendQueue.removeFirstOrNull()
+            if (next != null) sendOne(endpoint, next)
+        }
+        updateLink()
     }
 
     private fun sendOne(endpoint: String, uri: Uri) {
@@ -465,7 +604,9 @@ class MainActivity : AppCompatActivity() {
             t.nameKnown = true
             t.total = size
             t.pfd = pfd
+            t.uri = uri
             transfers[t.id] = t
+            activeSend = t
             addTransferView(t)
             updateTitle(t)
             t.info.text = "Waiting for the other phone…"
@@ -475,6 +616,7 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             val t = Transfer(System.nanoTime(), incoming = false)
             t.name = name
+            t.uri = uri
             addTransferView(t)
             updateTitle(t)
             finish(t, "Could not send: ${e.message}", false)
@@ -629,7 +771,7 @@ class MainActivity : AppCompatActivity() {
                     ?: return null
                 try {
                     val out = contentResolver.openOutputStream(uri) ?: throw IOException("No output stream")
-                    out.use { input.copyTo(it, 1 shl 20) }
+                    out.use { copyWithProgress(input, it, t) }
                     val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                     contentResolver.update(uri, done, null, null)
                     savedUri = uri
@@ -644,7 +786,7 @@ class MainActivity : AppCompatActivity() {
                 )
                 if (!dir.exists() && !dir.mkdirs()) throw IOException("Cannot create $dir")
                 val target = uniqueFile(dir, name)
-                FileOutputStream(target).use { out -> input.copyTo(out, 1 shl 20) }
+                FileOutputStream(target).use { out -> copyWithProgress(input, out, t) }
             }
         }
         // Remove Nearby's temporary copy (returns null / fails harmlessly on newer Android).
@@ -653,6 +795,32 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Throwable) {
         }
         return name to savedUri
+    }
+
+    /** Copies with a big buffer and shows "Saving… x%" so a large file never looks frozen. */
+    private fun copyWithProgress(input: InputStream, out: OutputStream, t: Transfer) {
+        val buf = ByteArray(2 shl 20)
+        var done = 0L
+        var lastUi = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+            done += n
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastUi > 300) {
+                lastUi = now
+                val d = done
+                runOnUiThread {
+                    if (t.total > 0) {
+                        t.bar.progress = ((d * 1000) / t.total).toInt().coerceIn(0, 1000)
+                        t.info.text = "Saving to Downloads… ${(d * 100 / t.total).coerceIn(0, 100)}%"
+                    } else {
+                        t.info.text = "Saving to Downloads… ${fmt(d)}"
+                    }
+                }
+            }
+        }
     }
 
     private fun sanitizeName(raw: String): String {
@@ -681,12 +849,15 @@ class MainActivity : AppCompatActivity() {
         val sName = v.findViewById<EditText>(R.id.sName)
         val swConfirm = v.findViewById<MaterialSwitch>(R.id.swConfirm)
         val swKeepOn = v.findViewById<MaterialSwitch>(R.id.swKeepOn)
+        val swSpeed = v.findViewById<MaterialSwitch>(R.id.swSpeed)
         val cgTheme = v.findViewById<ChipGroup>(R.id.cgTheme)
 
         sName.setText(prefName)
         sName.isEnabled = mode == Mode.IDLE
         swConfirm.isChecked = prefConfirm
         swKeepOn.isChecked = prefKeepOn
+        swSpeed.isChecked = prefSpeed
+        swSpeed.isEnabled = mode == Mode.IDLE // applies the next time you connect
         cgTheme.check(
             when (prefTheme) {
                 1 -> R.id.chipLight
@@ -705,6 +876,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 prefConfirm = swConfirm.isChecked
                 prefKeepOn = swKeepOn.isChecked
+                if (mode == Mode.IDLE) prefSpeed = swSpeed.isChecked
                 applyKeepScreenOn()
 
                 val newTheme = when (cgTheme.checkedChipId) {
@@ -739,6 +911,7 @@ class MainActivity : AppCompatActivity() {
         var saving = false
         var finished = false
         var savedUri: Uri? = null
+        var uri: Uri? = null // source of an outgoing file, kept so it can be retried
         val startedAt = SystemClock.elapsedRealtime()
         var lastUiAt = 0L
 
@@ -757,10 +930,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onTransferAction(t: Transfer) {
-        if (!t.finished) {
-            client.cancelPayload(t.id)
-        } else {
-            t.savedUri?.let { openFile(it) }
+        val retry = t.uri
+        when {
+            !t.finished -> client.cancelPayload(t.id)
+            t.savedUri != null -> openFile(t.savedUri!!)
+            !t.incoming && retry != null -> {
+                t.action.visibility = View.GONE
+                t.info.text = "Retrying…"
+                sendUris(listOf(retry))
+            }
         }
     }
 
@@ -829,14 +1007,22 @@ class MainActivity : AppCompatActivity() {
         t.finished = true
         if (ok) t.bar.progress = 1000
         t.info.text = (if (ok) "✓ " else "✗ ") + message
-        if (ok && t.savedUri != null) {
-            t.action.text = "Open"
-            t.action.visibility = View.VISIBLE
-        } else {
-            t.action.visibility = View.GONE
+        when {
+            ok && t.savedUri != null -> {
+                t.action.text = "Open"
+                t.action.visibility = View.VISIBLE
+            }
+            !ok && !t.incoming && t.uri != null -> {
+                t.action.text = "Retry"
+                t.action.visibility = View.VISIBLE
+            }
+            else -> t.action.visibility = View.GONE
         }
         t.view.tag = "done"
         closeQuietly(t)
+        // Sending is strictly one file at a time: start the next queued file now.
+        if (activeSend === t) activeSend = null
+        if (!t.incoming) pumpQueue()
     }
 
     private fun closeQuietly(t: Transfer) {
@@ -867,6 +1053,7 @@ class MainActivity : AppCompatActivity() {
             if (mode == Mode.ADVERTISING || mode == Mode.DISCOVERING) View.VISIBLE else View.GONE
         layoutConnected.visibility = if (mode == Mode.CONNECTED) View.VISIBLE else View.GONE
         layoutDevices.visibility = if (mode == Mode.DISCOVERING) View.VISIBLE else View.GONE
+        updateLink()
         progressSearch.visibility =
             if (mode == Mode.ADVERTISING || mode == Mode.DISCOVERING) View.VISIBLE else View.GONE
         tvStateTitle.text = when (mode) {

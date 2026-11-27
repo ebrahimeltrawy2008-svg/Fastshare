@@ -17,7 +17,18 @@ Typical speeds are many MB/s, versus a few hundred KB/s over plain Bluetooth.
 
 Settings (top-right): device name, confirm-code on/off, keep screen on, light/dark/system theme.
 
-Keep the app open and the screen on during a transfer.
+### Speed and large files
+
+- **Turn Wi-Fi ON on both phones** (you do not need to be connected to a network).
+  Bluetooth only finds the other phone; the data moves over a direct Wi-Fi link.
+  If Wi-Fi is off, the link stays on Bluetooth and large files crawl. FastShare now checks
+  this before starting and shows "⚡ Fast link" or "⚠ Slow link" once connected.
+- **Max speed mode** (Settings, on by default) allows the direct Wi-Fi link. Your internet
+  may pause while connected.
+- Files are sent **one at a time** for stability. If the connection drops, unfinished files
+  are queued and sent automatically when you reconnect; failed files get a **Retry** button.
+- A notification and wake/Wi-Fi locks keep transfers running with the screen off.
+- Large received files take a moment to be copied to Downloads after the transfer.
 
 **Permissions:** the app asks for *Location* and *Nearby devices*. Google's Nearby service
 requires location permission to discover phones; FastShare never reads or stores your location.
