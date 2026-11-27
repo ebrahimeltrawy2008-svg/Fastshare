@@ -10,11 +10,17 @@ Typical speeds are many MB/s, versus a few hundred KB/s over plain Bluetooth.
 1. Install the APK on both phones.
 2. Phone A: tap **Receive**. Phone B: tap **Send** and pick phone A from the list.
 3. Both phones show a code. Check it matches and tap **Accept**.
-4. Tap **Choose files to send** (or use the Android **Share** menu → FastShare).
-   Both phones can send to each other once connected.
-5. Received files are saved to **Downloads/FastShare**.
+4. Once connected, choose **Photos & videos**, **Files** or **Text / link**
+   (or use the Android **Share** menu → FastShare). Both phones can send to each other.
+5. Received files are saved to **Downloads/FastShare**. Tap **Open** on a finished
+   transfer to view it, or **Cancel** to stop one in progress.
+
+Settings (top-right): device name, confirm-code on/off, keep screen on, light/dark/system theme.
 
 Keep the app open and the screen on during a transfer.
+
+**Permissions:** the app asks for *Location* and *Nearby devices*. Google's Nearby service
+requires location permission to discover phones; FastShare never reads or stores your location.
 
 ## Requirements
 
