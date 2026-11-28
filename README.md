@@ -15,7 +15,9 @@ Typical speeds are many MB/s, versus a few hundred KB/s over plain Bluetooth.
 5. Received files are saved to **Downloads/FastShare**. Tap **Open** on a finished
    transfer to view it, or **Cancel** to stop one in progress.
 
-Settings (top-right): device name, confirm-code on/off, keep screen on, light/dark/system theme.
+The app has three tabs: **Share** (connect and send), **Activity** (live speed graph, running
+transfers, paused downloads and a history of everything you sent or received) and **Settings**
+(device name, max speed, pairing code, keep screen on, light/dark theme, Material You colours, storage).
 
 ### Web share (open the phone's files from any browser)
 
@@ -42,6 +44,19 @@ Once connected, tap **Apps**, tick the apps you want and tap **Send**. On the ot
 - Some apps need Google Play or an account, and Android shows its own confirmation screen.
   Only share apps you are allowed to share.
 
+### Resume for big files
+
+Files of 64 MB or more are sent in 32 MB pieces. Every piece is checked (CRC) and appended to a private
+partial file on the receiving phone. If the connection drops, the phone is switched off or you cancel the
+connection, the partial file is kept. Connect again and send the same file (queued files are re-sent
+automatically): the receiver reports how much it already has and the sender continues from there.
+
+- Works when the sender sends the *same* file again (same name, size and modification time).
+- Both phones need this version; with an older FastShare the transfer falls back to the old method.
+- The receiver briefly needs room for the partial file *and* the final copy (about 2x the file size).
+- Paused downloads are listed in the Activity tab, expire after 7 days and can be deleted in Settings.
+- Cancelling a transfer on purpose discards what was received.
+
 ### Speed and large files
 
 The speed shown on a transfer is the speed over the last couple of seconds. The link is chosen by
@@ -58,6 +73,7 @@ together and turn off battery saver on both.
   are queued and sent automatically when you reconnect; failed files get a **Retry** button.
 - A notification and wake/Wi-Fi locks keep transfers running with the screen off.
 - Large received files take a moment to be copied to Downloads after the transfer.
+- Nearby's temporary copies of received files are now deleted after saving (they used to waste space on Android 10+).
 
 **Permissions:** the app asks for *Location* and *Nearby devices*. Google's Nearby service
 requires location permission to discover phones; FastShare never reads or stores your location.
@@ -102,8 +118,11 @@ Requires JDK 17 and the Android SDK (platform 35).
 ## Project layout
 
 ```
-app/src/main/java/com/fastshare/app/MainActivity.kt   all app logic
-app/src/main/res/layout/activity_main.xml             screen layout
+app/src/main/java/com/fastshare/app/MainActivity.kt   screens, Nearby connection, transfers
+app/src/main/java/com/fastshare/app/ResumeCore.kt     chunking / resume protocol (pure Kotlin)
+app/src/main/java/com/fastshare/app/History.kt        history list storage
+app/src/main/java/com/fastshare/app/Views.kt          radar animation and speed graph
+app/src/main/res/layout/activity_main.xml             the three tabs
 app/src/main/AndroidManifest.xml                      permissions, Share-menu support
 .github/workflows/build-apk.yml                       CI build
 ```
