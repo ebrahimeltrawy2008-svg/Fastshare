@@ -17,7 +17,36 @@ Typical speeds are many MB/s, versus a few hundred KB/s over plain Bluetooth.
 
 Settings (top-right): device name, confirm-code on/off, keep screen on, light/dark/system theme.
 
+### Web share (open the phone's files from any browser)
+
+On the main screen tap **Web share**, optionally choose a folder to share, and tap **Start sharing**.
+The phone shows an address such as `http://192.168.1.23:8080`, a **QR code** and a **PIN**.
+On a PC, tablet or other phone on the same Wi-Fi (or connected to this phone's hotspot) type the
+address in a browser (or scan the QR code) and enter the PIN.
+
+- Browse the chosen folder, filter, sort, download files (resumable) and preview images, video, audio and PDFs.
+- Upload files from the browser; they are saved in Downloads/FastShare on the phone.
+- A wrong PIN is rate limited; the PIN is new every time you start. It stops after 30 minutes without
+  activity, or when you tap Stop. Only use it on networks you trust: the connection is plain HTTP.
+- Some routers (guest or public Wi-Fi) block devices from reaching each other. Use the phone's hotspot then.
+
+### Sharing apps
+
+Once connected, tap **Apps**, tick the apps you want and tap **Send**. On the other phone, tap
+**Install** on the finished transfer. Android asks once to allow FastShare to "Install unknown apps".
+
+- Apps made of one APK are sent as `.apk`; most modern apps are split into several APKs, so
+  FastShare zips them into one `.apks` bundle and installs it as a unit.
+- Bundles contain the splits for the *sender's* phone (CPU type, screen density). If the other phone
+  differs, Android may refuse the install.
+- Some apps need Google Play or an account, and Android shows its own confirmation screen.
+  Only share apps you are allowed to share.
+
 ### Speed and large files
+
+The speed shown on a transfer is the speed over the last couple of seconds. The link is chosen by
+Google's Nearby service; about 4-5 MB/s is typical of a 2.4 GHz Wi-Fi link. Keep the phones close
+together and turn off battery saver on both.
 
 - **Turn Wi-Fi ON on both phones** (you do not need to be connected to a network).
   Bluetooth only finds the other phone; the data moves over a direct Wi-Fi link.

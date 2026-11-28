@@ -144,6 +144,16 @@
                     app:iconSize="28dp" />
             </LinearLayout>
 
+            <!-- Web share entry (idle only) -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnWeb"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Web share (PC or any browser)"
+                app:cornerRadius="20dp" />
+
             <!-- Cancel search / waiting -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnStop"
@@ -234,6 +244,16 @@
                         app:icon="@drawable/ic_text"
                         app:iconGravity="top" />
                 </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnApps"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Apps"
+                    app:cornerRadius="20dp"
+                    app:icon="@drawable/ic_apps" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnDisconnect"

@@ -22,6 +22,20 @@
         android:usesPermissionFlags="neverForLocation"
         android:minSdkVersion="32" />
 
+    <!-- Web share: the phone runs a small web server on your local network -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Installing apps received from the other phone -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Lets the app list the launchable apps (for "Send apps") without the broad all-packages permission -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <!-- Keeps a transfer alive (screen off / app in background) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
@@ -72,6 +86,21 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".WebShareActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
+        <service
+            android:name=".WebShareService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <receiver
+            android:name=".InstallResultReceiver"
+            android:exported="false" />
+
         <service
             android:name=".TransferService"
             android:exported="false"

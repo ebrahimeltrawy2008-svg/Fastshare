@@ -53,6 +53,7 @@ import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -60,6 +61,8 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * FastShare: peer-to-peer file sharing using Google's Nearby Connections API.
@@ -197,6 +200,13 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.btnFiles).setOnClickListener { pickFiles.launch(arrayOf("*/*")) }
         findViewById<View>(R.id.btnText).setOnClickListener { showSendText() }
+        findViewById<View>(R.id.btnApps).setOnClickListener { AppPicker.show(this) { sendApps(it) } }
+        findViewById<View>(R.id.btnWeb).setOnClickListener {
+            startActivity(Intent(this, WebShareActivity::class.java))
+        }
+
+        // Remove leftovers from earlier app bundles that were prepared for sending.
+        Thread { File(cacheDir, "apps").deleteRecursively() }.start()
         findViewById<View>(R.id.btnClear).setOnClickListener { clearFinished() }
 
         setStatus("On one phone tap Receive, on the other tap Send.")
@@ -582,16 +592,64 @@ class MainActivity : AppCompatActivity() {
         updateLink()
     }
 
+    /**
+     * Sends installed apps. An app with one APK is sent as it is; an app made of several split APKs
+     * (most modern apps) is first zipped into a single ".apks" bundle so it installs as one unit.
+     */
+    private fun sendApps(apps: List<AppEntry>) {
+        if (apps.isEmpty()) return
+        toast("Preparing ${apps.size} app(s)…")
+        Thread {
+            val uris = ArrayList<Uri>()
+            for (a in apps) {
+                try {
+                    val label = sanitizeName(a.label)
+                    val uri = if (!a.isSplit) {
+                        Uri.fromFile(a.files[0]).buildUpon()
+                            .appendQueryParameter("fsname", "$label.apk").build()
+                    } else {
+                        Uri.fromFile(buildBundle(label, a.files)).buildUpon()
+                            .appendQueryParameter("fsname", "$label.apks").build()
+                    }
+                    uris.add(uri)
+                } catch (e: Exception) {
+                    runOnUiThread { toast("Could not prepare ${a.label}: ${e.message}") }
+                }
+            }
+            runOnUiThread { if (uris.isNotEmpty()) sendUris(uris) }
+        }.start()
+    }
+
+    private fun buildBundle(label: String, files: List<File>): File {
+        val dir = File(cacheDir, "apps").apply { mkdirs() }
+        val out = File(dir, "$label.apks")
+        ZipOutputStream(BufferedOutputStream(FileOutputStream(out), 1 shl 20)).use { zip ->
+            zip.setLevel(0) // APKs are already compressed: store them, it is much faster
+            for (f in files) {
+                zip.putNextEntry(ZipEntry(f.name))
+                f.inputStream().use { it.copyTo(zip, 1 shl 20) }
+                zip.closeEntry()
+            }
+        }
+        return out
+    }
+
     private fun sendOne(endpoint: String, uri: Uri) {
         var name = uri.lastPathSegment ?: "file"
         var size = -1L
         try {
-            contentResolver.query(uri, null, null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (ni >= 0) c.getString(ni)?.let { name = it }
-                    val si = c.getColumnIndex(OpenableColumns.SIZE)
-                    if (si >= 0 && !c.isNull(si)) size = c.getLong(si)
+            if (uri.scheme == "file") {
+                val f = File(uri.path ?: "")
+                name = uri.getQueryParameter("fsname") ?: f.name
+                size = f.length()
+            } else {
+                contentResolver.query(uri, null, null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (ni >= 0) c.getString(ni)?.let { name = it }
+                        val si = c.getColumnIndex(OpenableColumns.SIZE)
+                        if (si >= 0 && !c.isNull(si)) size = c.getLong(si)
+                    }
                 }
             }
             val pfd = contentResolver.openFileDescriptor(uri, "r")
@@ -914,6 +972,9 @@ class MainActivity : AppCompatActivity() {
         var uri: Uri? = null // source of an outgoing file, kept so it can be retried
         val startedAt = SystemClock.elapsedRealtime()
         var lastUiAt = 0L
+        var sampleAt = 0L // for the live (recent) speed
+        var sampleBytes = 0L
+        var curSpeed = 0L
 
         val view: View = layoutInflater.inflate(R.layout.item_transfer, transfersList, false)
         val icon: ImageView = view.findViewById(R.id.ivDir)
@@ -933,6 +994,7 @@ class MainActivity : AppCompatActivity() {
         val retry = t.uri
         when {
             !t.finished -> client.cancelPayload(t.id)
+            t.savedUri != null && ApkInstaller.isApp(t.name) -> installApp(t)
             t.savedUri != null -> openFile(t.savedUri!!)
             !t.incoming && retry != null -> {
                 t.action.visibility = View.GONE
@@ -940,6 +1002,47 @@ class MainActivity : AppCompatActivity() {
                 sendUris(listOf(retry))
             }
         }
+    }
+
+    /** Installs a received .apk / .apks. Android still shows its own confirmation screen. */
+    private fun installApp(t: Transfer) {
+        val uri = t.savedUri ?: return
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Allow installing apps")
+                .setMessage(
+                    "To install apps received through FastShare, allow FastShare under " +
+                        "\"Install unknown apps\", then come back and tap Install again."
+                )
+                .setPositiveButton("Open settings") { _, _ ->
+                    try {
+                        startActivity(
+                            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
+        toast("Preparing install…")
+        val bundle = ApkInstaller.isBundle(t.name)
+        Thread {
+            try {
+                ApkInstaller.install(this, uri, bundle)
+            } catch (e: Exception) {
+                runOnUiThread { toast("Could not install: ${e.message}") }
+            }
+        }.start()
+    }
+
+    /** Deletes a temporary app bundle once it has been sent. */
+    private fun cleanupTemp(uri: Uri?) {
+        val u = uri ?: return
+        if (u.scheme != "file") return
+        val f = File(u.path ?: return)
+        if (f.path.startsWith(File(cacheDir, "apps").path)) f.delete()
     }
 
     private fun openFile(uri: Uri) {
@@ -992,7 +1095,17 @@ class MainActivity : AppCompatActivity() {
         if (t.total > 0) {
             t.bar.progress = ((transferred * 1000) / t.total).toInt().coerceIn(0, 1000)
         }
-        val speed = avgSpeed(t, transferred)
+        // Show the speed of the last ~1.5 s, not the average since the start: the average is dragged
+        // down by the slow Bluetooth phase before the link upgrades to Wi-Fi.
+        if (t.sampleAt == 0L) {
+            t.sampleAt = now
+            t.sampleBytes = transferred
+        } else if (now - t.sampleAt >= 1500) {
+            t.curSpeed = ((transferred - t.sampleBytes) * 1000) / (now - t.sampleAt)
+            t.sampleAt = now
+            t.sampleBytes = transferred
+        }
+        val speed = if (t.curSpeed > 0) t.curSpeed else avgSpeed(t, transferred)
         val totalText = if (t.total > 0) " / ${fmt(t.total)}" else ""
         val eta = if (t.total > transferred && speed > 0) " • ${fmtTime((t.total - transferred) / speed)} left" else ""
         t.info.text = "${fmt(transferred)}$totalText • ${fmt(speed)}/s$eta"
@@ -1009,7 +1122,7 @@ class MainActivity : AppCompatActivity() {
         t.info.text = (if (ok) "✓ " else "✗ ") + message
         when {
             ok && t.savedUri != null -> {
-                t.action.text = "Open"
+                t.action.text = if (ApkInstaller.isApp(t.name)) "Install" else "Open"
                 t.action.visibility = View.VISIBLE
             }
             !ok && !t.incoming && t.uri != null -> {
@@ -1020,6 +1133,7 @@ class MainActivity : AppCompatActivity() {
         }
         t.view.tag = "done"
         closeQuietly(t)
+        if (ok && !t.incoming) cleanupTemp(t.uri)
         // Sending is strictly one file at a time: start the next queued file now.
         if (activeSend === t) activeSend = null
         if (!t.incoming) pumpQueue()
@@ -1049,6 +1163,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshUi() {
         tvMyName.text = "Visible as ${prefName}"
         roleRow.visibility = if (mode == Mode.IDLE) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.btnWeb).visibility = if (mode == Mode.IDLE) View.VISIBLE else View.GONE
         btnStop.visibility =
             if (mode == Mode.ADVERTISING || mode == Mode.DISCOVERING) View.VISIBLE else View.GONE
         layoutConnected.visibility = if (mode == Mode.CONNECTED) View.VISIBLE else View.GONE

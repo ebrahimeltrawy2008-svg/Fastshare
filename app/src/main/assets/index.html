@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FastShare</title>
+<style>
+:root{--bg:#f9f9ff;--card:#ffffff;--text:#191c20;--muted:#5f6368;--line:#dfe2ec;--primary:#0b5fd6;--onprimary:#ffffff;--tonal:#d9e6ff;--hover:#f0f3fb;--danger:#b3261e;--ok:#1b7a3d}
+@media (prefers-color-scheme:dark){:root{--bg:#111318;--card:#1d2024;--text:#e2e2e9;--muted:#a9abb3;--line:#33353a;--primary:#adc6ff;--onprimary:#002e69;--tonal:#004494;--hover:#262a30;--danger:#f2b8b5;--ok:#7bd88f}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.hidden{display:none!important}
+.wrap{max-width:900px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:26px;margin:0}
+.sub{color:var(--muted);font-size:13px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px}
+button,.btn{font:inherit;cursor:pointer;border:0;border-radius:999px;padding:10px 18px;background:var(--primary);color:var(--onprimary);font-weight:600}
+button.tonal,.btn.tonal{background:var(--tonal);color:var(--text)}
+button:disabled{opacity:.5;cursor:default}
+input[type=text],input[type=password],input[type=search],select{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+#login .card{width:100%;max-width:360px;padding:28px;text-align:center}
+#login input{width:100%;font-size:26px;letter-spacing:8px;text-align:center;margin:18px 0 12px}
+#login button{width:100%}
+#err{color:var(--danger);min-height:20px;margin-top:10px;font-size:14px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+#crumbs{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:14px}
+#crumbs a{color:var(--primary);cursor:pointer;text-decoration:none;padding:2px 4px;border-radius:6px}
+#crumbs a:hover{background:var(--hover)}
+#crumbs span.sep{color:var(--muted)}
+#q{flex:1 1 160px}
+#drop{border:2px dashed var(--line);border-radius:20px;padding:18px;text-align:center;margin-bottom:12px;color:var(--muted)}
+#drop.over{border-color:var(--primary);background:var(--hover)}
+#drop .btn{display:inline-block;margin-top:8px}
+ul{list-style:none;margin:0;padding:0}
+#list{overflow:hidden}
+#list li{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}
+#list li:last-child{border-bottom:0}
+#list li:hover{background:var(--hover)}
+.ic{font-size:22px;width:30px;text-align:center;flex:none}
+.nm{flex:1;min-width:0}
+.nm a{color:var(--text);text-decoration:none;font-weight:600;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.meta{color:var(--muted);font-size:12px}
+.dl{flex:none;text-decoration:none;color:var(--primary);font-weight:600;font-size:13px;padding:6px 10px;border-radius:999px;border:1px solid var(--line)}
+.dl:hover{background:var(--hover)}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+#uploads .up{padding:10px 14px;margin-bottom:8px}
+#uploads .up .t{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+#uploads progress{width:100%;height:8px;margin-top:6px}
+.ok{color:var(--ok)}.bad{color:var(--danger)}
+@media (max-width:520px){h1{font-size:22px}.dl{padding:6px 8px}.hide-s{display:none}}
+</style>
+</head>
+<body>
+
+<div id="login" class="hidden">
+  <div class="card">
+    <h1>&#9889; FastShare</h1>
+    <div class="sub">Enter the PIN shown on the phone</div>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="------" autofocus>
+    <button id="go">Open</button>
+    <div id="err"></div>
+  </div>
+</div>
+
+<div id="app" class="wrap hidden">
+  <header>
+    <div><h1>&#9889; FastShare</h1><div class="sub">Files on your phone</div></div>
+    <button id="refresh" class="tonal" title="Refresh">&#8635; Refresh</button>
+  </header>
+
+  <div class="bar">
+    <div id="crumbs"></div>
+    <input id="q" type="search" placeholder="Filter files">
+    <select id="sort" title="Sort">
+      <option value="name">Name</option>
+      <option value="date">Newest</option>
+      <option value="size">Largest</option>
+    </select>
+  </div>
+
+  <div id="drop" class="hidden">
+    Drop files here to send them to the phone<br>
+    <label class="btn tonal">Choose files<input id="file" type="file" multiple hidden></label>
+    <div class="sub" style="margin-top:6px">Saved on the phone in Downloads/FastShare</div>
+  </div>
+  <div id="uploads"></div>
+
+  <div id="listcard" class="card"><ul id="list"></ul></div>
+</div>
+
+<script>
+(function(){
+var el=function(id){return document.getElementById(id)};
+var stack=[{id:null,name:'Files'}];
+var current=null, entries=[], canUpload=false, canBrowse=true;
+
+function fmtSize(n){
+  if(n==null||n<0) return '';
+  if(n<1024) return n+' B';
+  var u=['KB','MB','GB','TB'],i=-1;
+  do{n/=1024;i++}while(n>=1024&&i<u.length-1);
+  return n.toFixed(n<10?2:1)+' '+u[i];
+}
+function fmtDate(ms){
+  if(!ms) return '';
+  var d=new Date(ms);
+  return d.toLocaleDateString()+' '+d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+}
+function ext(n){var i=n.lastIndexOf('.');return i>0?n.substring(i+1).toLowerCase():''}
+var ICONS={apk:'🤖',apks:'🤖',pdf:'📕',zip:'📦',rar:'📦','7z':'📦',mp3:'🎵',m4a:'🎵',wav:'🎵',ogg:'🎵',mp4:'🎬',mkv:'🎬',webm:'🎬',avi:'🎬',mov:'🎬',jpg:'🖼️',jpeg:'🖼️',png:'🖼️',gif:'🖼️',webp:'🖼️',txt:'📄',doc:'📄',docx:'📄',xls:'📊',xlsx:'📊'};
+var INLINE={jpg:1,jpeg:1,png:1,gif:1,webp:1,mp4:1,webm:1,mp3:1,m4a:1,wav:1,ogg:1,pdf:1};
+
+function showLogin(msg){
+  el('app').classList.add('hidden');
+  el('login').classList.remove('hidden');
+  el('err').textContent=msg||'';
+  el('pin').value='';
+  el('pin').focus();
+}
+function showApp(){
+  el('login').classList.add('hidden');
+  el('app').classList.remove('hidden');
+}
+
+function login(pin){
+  return fetch('/api/login',{method:'POST',body:pin,credentials:'same-origin'}).then(function(r){
+    if(r.ok){ stack=[{id:null,name:'Files'}]; return load(null); }
+    if(r.status===429){ showLogin('Too many attempts. Wait a minute.'); return; }
+    showLogin('Wrong PIN. Try again.');
+  }).catch(function(){ showLogin('Cannot reach the phone.'); });
+}
+
+function load(id){
+  var url='/api/list'+(id?'?id='+encodeURIComponent(id):'');
+  return fetch(url,{credentials:'same-origin',cache:'no-store'}).then(function(r){
+    if(r.status===401){ showLogin(); return null; }
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    return r.json();
+  }).then(function(j){
+    if(!j) return;
+    showApp();
+    current=id;
+    canUpload=!!j.canUpload;
+    canBrowse=!!j.canBrowse;
+    if(!id && j.name) stack[0].name=j.name;
+    entries=j.entries||[];
+    render();
+  }).catch(function(e){
+    el('list').textContent='';
+    var li=document.createElement('li'); li.className='empty'; li.textContent='Could not load: '+e.message;
+    el('list').appendChild(li); showApp();
+  });
+}
+
+function openDir(id,name){ stack.push({id:id,name:name}); load(id); }
+function goTo(i){ stack.length=i+1; load(stack[i].id); }
+
+function render(){
+  var c=el('crumbs'); c.textContent='';
+  stack.forEach(function(s,i){
+    if(i>0){ var sep=document.createElement('span'); sep.className='sep'; sep.textContent='/'; c.appendChild(sep); }
+    var a=document.createElement('a'); a.textContent=s.name; a.onclick=function(){ goTo(i); }; c.appendChild(a);
+  });
+  el('drop').classList.toggle('hidden',!canUpload);
+  el('listcard').classList.toggle('hidden',!canBrowse);
+
+  var q=el('q').value.trim().toLowerCase();
+  var sort=el('sort').value;
+  var rows=entries.filter(function(e){ return !q||e.n.toLowerCase().indexOf(q)>=0; });
+  rows.sort(function(a,b){
+    if(a.d!==b.d) return a.d?-1:1;
+    if(sort==='date'&&!a.d) return (b.m||0)-(a.m||0);
+    if(sort==='size'&&!a.d) return (b.s||0)-(a.s||0);
+    return a.n.localeCompare(b.n,undefined,{numeric:true,sensitivity:'base'});
+  });
+
+  var ul=el('list'); ul.textContent='';
+  if(!rows.length){
+    var li=document.createElement('li'); li.className='empty'; li.textContent=q?'No matching files':'This folder is empty'; ul.appendChild(li);
+    return;
+  }
+  rows.forEach(function(e){
+    var li=document.createElement('li');
+    var ic=document.createElement('div'); ic.className='ic'; ic.textContent=e.d?'📁':(ICONS[ext(e.n)]||'📄'); li.appendChild(ic);
+    var nm=document.createElement('div'); nm.className='nm';
+    var a=document.createElement('a'); a.textContent=e.n; a.title=e.n;
+    if(e.d){ a.onclick=function(){ openDir(e.id,e.n); }; }
+    else{
+      var inline=INLINE[ext(e.n)]?'&inline=1':'';
+      a.href='/dl?id='+encodeURIComponent(e.id)+inline;
+      if(inline){ a.target='_blank'; a.rel='noopener'; }
+    }
+    nm.appendChild(a);
+    var m=document.createElement('div'); m.className='meta';
+    m.textContent=e.d?'Folder':(fmtSize(e.s)+(e.m?'  •  '+fmtDate(e.m):''));
+    nm.appendChild(m); li.appendChild(nm);
+    if(!e.d){
+      var d=document.createElement('a'); d.className='dl'; d.textContent='Download';
+      d.href='/dl?id='+encodeURIComponent(e.id); d.setAttribute('download',e.n); li.appendChild(d);
+    }
+    ul.appendChild(li);
+  });
+}
+
+/* ---------- uploads (one at a time) ---------- */
+var queue=[], busy=false;
+function addFiles(files){ for(var i=0;i<files.length;i++) queue.push(files[i]); pump(); }
+function pump(){
+  if(busy) return;
+  if(!queue.length){ return; }
+  busy=true;
+  var f=queue.shift();
+  var row=document.createElement('div'); row.className='up card';
+  var t=document.createElement('div'); t.className='t';
+  var n=document.createElement('span'); n.textContent=f.name; n.style.overflow='hidden'; n.style.textOverflow='ellipsis'; n.style.whiteSpace='nowrap';
+  var st=document.createElement('span'); st.className='meta'; st.textContent='Waiting…';
+  t.appendChild(n); t.appendChild(st);
+  var p=document.createElement('progress'); p.max=100; p.value=0;
+  row.appendChild(t); row.appendChild(p);
+  el('uploads').insertBefore(row,el('uploads').firstChild);
+
+  var xhr=new XMLHttpRequest(), t0=Date.now();
+  xhr.open('POST','/api/upload?name='+encodeURIComponent(f.name));
+  xhr.setRequestHeader('X-FS','1');
+  xhr.upload.onprogress=function(e){
+    if(!e.lengthComputable) return;
+    p.value=Math.round(e.loaded*100/e.total);
+    var s=(e.loaded/Math.max(1,(Date.now()-t0)/1000));
+    st.textContent=p.value+'%  •  '+fmtSize(s)+'/s';
+  };
+  function done(ok,msg){
+    st.textContent=msg; st.className='meta '+(ok?'ok':'bad'); if(ok) p.value=100;
+    busy=false;
+    if(queue.length) pump(); else if(ok) load(current);
+  }
+  xhr.onload=function(){ if(xhr.status===200) done(true,'✓ Sent to phone'); else if(xhr.status===401){ done(false,'Signed out'); showLogin(); } else done(false,'✗ Failed ('+xhr.status+')'); };
+  xhr.onerror=function(){ done(false,'✗ Connection lost'); };
+  xhr.send(f);
+}
+
+/* ---------- wiring ---------- */
+el('go').onclick=function(){ var v=el('pin').value.trim(); if(v) login(v); };
+el('pin').addEventListener('keydown',function(e){ if(e.key==='Enter') el('go').click(); });
+el('refresh').onclick=function(){ load(current); };
+el('q').addEventListener('input',render);
+el('sort').addEventListener('change',render);
+el('file').addEventListener('change',function(){ addFiles(this.files); this.value=''; });
+var drop=el('drop');
+['dragenter','dragover'].forEach(function(ev){ document.addEventListener(ev,function(e){ e.preventDefault(); if(canUpload) drop.classList.add('over'); }); });
+['dragleave','drop'].forEach(function(ev){ document.addEventListener(ev,function(e){ e.preventDefault(); drop.classList.remove('over'); }); });
+document.addEventListener('drop',function(e){ if(canUpload&&e.dataTransfer&&e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
+
+/* ---------- start: PIN may come from the QR code (#pin=123456) ---------- */
+var m=/[#&]pin=(\d{4,8})/.exec(location.hash);
+if(m){
+  try{ history.replaceState(null,'',location.pathname); }catch(e){}
+  login(m[1]);
+}else{
+  load(null);
+}
+})();
+</script>
+</body>
+</html>
