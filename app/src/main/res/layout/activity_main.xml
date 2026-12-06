@@ -204,6 +204,15 @@
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="12sp" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnTypeCode"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:layout_marginTop="2dp"
+                    android:text="Type a 4-character code instead" />
+
                 <!-- Hosting: the code to scan -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardHost"
@@ -255,6 +264,23 @@
                             android:fontFamily="monospace"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="13sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="14dp"
+                            android:text="Or type this code on the other phone"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/tvHostCode"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:letterSpacing="0.3"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="34sp"
+                            android:textStyle="bold" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
