@@ -24,7 +24,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:paddingStart="20dp"
+                android:paddingTop="18dp"
+                android:paddingEnd="20dp"
+                android:paddingBottom="28dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -36,9 +39,10 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
+                        android:letterSpacing="-0.02"
                         android:text="FastShare"
                         android:textColor="?attr/colorOnSurface"
-                        android:textSize="28sp"
+                        android:textSize="30sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -46,13 +50,13 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_tile"
-                        android:maxWidth="190dp"
-                        android:maxLines="1"
                         android:ellipsize="end"
-                        android:paddingStart="12dp"
-                        android:paddingTop="6dp"
-                        android:paddingEnd="12dp"
-                        android:paddingBottom="6dp"
+                        android:maxLines="1"
+                        android:maxWidth="170dp"
+                        android:paddingStart="14dp"
+                        android:paddingTop="7dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="7dp"
                         android:textColor="?attr/colorOnSecondaryContainer"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -64,35 +68,40 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
                     app:cardBackgroundColor="?attr/colorPrimaryContainer"
-                    app:cardCornerRadius="32dp">
+                    app:cardCornerRadius="30dp"
+                    app:cardElevation="0dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_horizontal"
                         android:orientation="vertical"
-                        android:padding="22dp">
+                        android:paddingStart="22dp"
+                        android:paddingTop="24dp"
+                        android:paddingEnd="22dp"
+                        android:paddingBottom="22dp">
 
                         <com.fastshare.app.RadarView
                             android:id="@+id/radar"
-                            android:layout_width="168dp"
-                            android:layout_height="168dp" />
+                            android:layout_width="150dp"
+                            android:layout_height="150dp" />
 
                         <TextView
                             android:id="@+id/tvStateTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="10dp"
                             android:textColor="?attr/colorOnPrimaryContainer"
-                            android:textSize="22sp"
+                            android:textSize="21sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/tvStatus"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
+                            android:layout_marginTop="6dp"
                             android:gravity="center"
+                            android:lineSpacingExtra="2dp"
                             android:textColor="?attr/colorOnPrimaryContainer"
                             android:textSize="14sp" />
 
@@ -148,7 +157,7 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- Idle: roles -->
+                <!-- Idle: two roles -->
                 <LinearLayout
                     android:id="@+id/roleRow"
                     android:layout_width="match_parent"
@@ -159,30 +168,178 @@
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSend"
                         android:layout_width="0dp"
-                        android:layout_height="92dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_height="104dp"
+                        android:layout_marginEnd="7dp"
                         android:layout_weight="1"
                         android:text="Send"
                         android:textSize="16sp"
                         app:cornerRadius="26dp"
                         app:icon="@drawable/ic_send"
                         app:iconGravity="top"
-                        app:iconSize="28dp" />
+                        app:iconPadding="8dp"
+                        app:iconSize="30dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnReceive"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="0dp"
-                        android:layout_height="92dp"
-                        android:layout_marginStart="6dp"
+                        android:layout_height="104dp"
+                        android:layout_marginStart="7dp"
                         android:layout_weight="1"
                         android:text="Receive"
                         android:textSize="16sp"
                         app:cornerRadius="26dp"
                         app:icon="@drawable/ic_receive"
                         app:iconGravity="top"
-                        app:iconSize="28dp" />
+                        app:iconPadding="8dp"
+                        app:iconSize="30dp" />
                 </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:gravity="center"
+                    android:text="Send creates a private hotspot and shows a code. Receive scans that code."
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="12sp" />
+
+                <!-- Hosting: the code to scan -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardHost"
+                    style="@style/Widget.Material3.CardView.Outlined"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:visibility="gone"
+                    app:cardCornerRadius="26dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical"
+                        android:padding="20dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Scan this on the other phone"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <ImageView
+                            android:id="@+id/ivHostQr"
+                            android:layout_width="220dp"
+                            android:layout_height="220dp"
+                            android:layout_marginTop="14dp"
+                            android:background="#FFFFFF"
+                            android:contentDescription="@null"
+                            android:padding="8dp" />
+
+                        <TextView
+                            android:id="@+id/tvHostName"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="14dp"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvHostPass"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="monospace"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="13sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:gravity="center"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnCopyCode"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Copy code" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnHostStop"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Close hotspot" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- Joining -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardJoin"
+                    style="@style/Widget.Material3.CardView.Filled"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:visibility="gone"
+                    app:cardCornerRadius="26dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="20dp">
+
+                        <TextView
+                            android:id="@+id/tvJoinStatus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:lineSpacingExtra="2dp"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="14sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnScan"
+                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:text="Scan again" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnJoinCancel"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1"
+                                android:text="Cancel" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnReconnect"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:layout_marginTop="8dp"
+                    android:text="Connect to the last phone"
+                    android:visibility="gone" />
 
                 <!-- Idle: web share -->
                 <com.google.android.material.card.MaterialCardView
@@ -254,7 +411,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Quick start"
+                            android:text="How it works"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -264,7 +421,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
                             android:lineSpacingMultiplier="1.15"
-                            android:text="1. Turn Wi-Fi and Bluetooth on, on both phones.\n2. One phone taps Receive, the other taps Send.\n3. Pick the device, compare the code, tap Accept.\n\nBig files continue where they stopped if the connection drops."
+                            android:text="1. On the phone with the files, tap Send. It opens its own hotspot and shows a code.\n2. On the other phone tap Receive and scan that code.\n3. Both phones are then equal: either one can send.\n\nBig files continue where they stopped if the link drops."
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="13sp" />
 
@@ -278,7 +435,7 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- Connected: send tiles -->
+                <!-- Connected -->
                 <LinearLayout
                     android:id="@+id/layoutConnected"
                     android:layout_width="match_parent"
@@ -287,36 +444,47 @@
                     android:orientation="vertical"
                     android:visibility="gone">
 
+                    <TextView
+                        android:id="@+id/tvConnected"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="13sp" />
+
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
                         android:orientation="horizontal">
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnPhotos"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="92dp"
+                            android:layout_height="96dp"
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:text="Photos &amp; videos"
+                            android:text="Photos"
                             android:textSize="14sp"
                             app:cornerRadius="22dp"
                             app:icon="@drawable/ic_image"
-                            app:iconGravity="top" />
+                            app:iconGravity="top"
+                            app:iconPadding="8dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnFiles"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="92dp"
+                            android:layout_height="96dp"
                             android:layout_marginStart="6dp"
                             android:layout_weight="1"
                             android:text="Files"
                             android:textSize="14sp"
                             app:cornerRadius="22dp"
                             app:icon="@drawable/ic_file"
-                            app:iconGravity="top" />
+                            app:iconGravity="top"
+                            app:iconPadding="8dp" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -329,27 +497,29 @@
                             android:id="@+id/btnApps"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="92dp"
+                            android:layout_height="96dp"
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
                             android:text="Apps"
                             android:textSize="14sp"
                             app:cornerRadius="22dp"
                             app:icon="@drawable/ic_apps"
-                            app:iconGravity="top" />
+                            app:iconGravity="top"
+                            app:iconPadding="8dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnText"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="92dp"
+                            android:layout_height="96dp"
                             android:layout_marginStart="6dp"
                             android:layout_weight="1"
-                            android:text="Text / link"
+                            android:text="Text"
                             android:textSize="14sp"
                             app:cornerRadius="22dp"
                             app:icon="@drawable/ic_text"
-                            app:iconGravity="top" />
+                            app:iconGravity="top"
+                            app:iconPadding="8dp" />
                     </LinearLayout>
 
                     <com.google.android.material.button.MaterialButton
@@ -359,39 +529,6 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
                         android:text="Disconnect" />
-                </LinearLayout>
-
-                <!-- Searching: devices -->
-                <LinearLayout
-                    android:id="@+id/layoutDevices"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="8dp"
-                        android:text="Nearby devices"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvDevicesEmpty"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="No devices yet. On the other phone open FastShare and tap Receive."
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="13sp" />
-
-                    <LinearLayout
-                        android:id="@+id/devicesList"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical" />
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>
@@ -409,14 +546,17 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:paddingStart="20dp"
+                android:paddingTop="18dp"
+                android:paddingEnd="20dp"
+                android:paddingBottom="28dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Activity"
                     android:textColor="?attr/colorOnSurface"
-                    android:textSize="28sp"
+                    android:textSize="30sp"
                     android:textStyle="bold" />
 
                 <com.google.android.material.card.MaterialCardView
@@ -424,7 +564,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    app:cardCornerRadius="28dp">
+                    app:cardCornerRadius="26dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -608,17 +748,19 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:paddingStart="20dp"
+                android:paddingTop="18dp"
+                android:paddingEnd="20dp"
+                android:paddingBottom="28dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Settings"
                     android:textColor="?attr/colorOnSurface"
-                    android:textSize="28sp"
+                    android:textSize="30sp"
                     android:textStyle="bold" />
 
-                <!-- Device -->
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.Material3.CardView.Filled"
                     android:layout_width="match_parent"
@@ -658,17 +800,15 @@
                         </com.google.android.material.textfield.TextInputLayout>
 
                         <TextView
-                            android:id="@+id/tvNameHint"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Other phones see this name. Saved when you leave the field."
+                            android:text="The other phone sees this name. Saved when you leave the field."
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- Transfers -->
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.Material3.CardView.Filled"
                     android:layout_width="match_parent"
@@ -691,43 +831,22 @@
                             android:textStyle="bold" />
 
                         <com.google.android.material.materialswitch.MaterialSwitch
-                            android:id="@+id/swSpeed"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:text="Max speed mode" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Uses the direct Wi-Fi link for the best speed. Your internet may pause while connected. Applies next time you connect."
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp" />
-
-                        <com.google.android.material.materialswitch.MaterialSwitch
-                            android:id="@+id/swConfirm"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp"
-                            android:text="Confirm the pairing code" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Safer: you compare a code on both phones before connecting."
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp" />
-
-                        <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/swKeepOn"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp"
+                            android:layout_marginTop="8dp"
                             android:text="Keep the screen on while connected" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="Files stream over one direct Wi-Fi link, so the speed stays flat. Big files resume where they stopped."
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="12sp" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- Appearance -->
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.Material3.CardView.Filled"
                     android:layout_width="match_parent"
@@ -796,7 +915,6 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- Storage -->
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.Material3.CardView.Filled"
                     android:layout_width="match_parent"
@@ -841,6 +959,66 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
                             android:text="Delete paused downloads" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- Updates -->
+                <com.google.android.material.card.MaterialCardView
+                    style="@style/Widget.Material3.CardView.Filled"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    app:cardCornerRadius="24dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="18dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Updates"
+                            android:textColor="?attr/colorPrimary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvVersion"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvUpdateStatus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="Checks GitHub for a newer FastShare."
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="13sp" />
+
+                        <com.google.android.material.progressindicator.LinearProgressIndicator
+                            android:id="@+id/progressUpdate"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:max="100"
+                            android:visibility="gone"
+                            app:trackCornerRadius="4dp"
+                            app:trackThickness="6dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnCheckUpdate"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:text="Check for update" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
