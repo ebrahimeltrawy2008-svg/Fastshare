@@ -180,6 +180,8 @@ class WifiJoiner(private val ctx: Context) {
         pending = callback
         try {
             cm?.requestNetwork(request, callback, 60_000)
+        } catch (e: SecurityException) {
+            cb.onFailed("Android blocked the connection because a permission is missing. Update FastShare and try again.")
         } catch (e: Exception) {
             cb.onFailed(e.message ?: "Could not join the hotspot")
         }

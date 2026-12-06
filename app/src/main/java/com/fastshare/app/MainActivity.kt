@@ -67,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     private var engine: TransferEngine? = null
     private var peerName = ""
     private var pair: PairCode? = null
+    private var discovery: DiscoveryHost? = null
 
     private lateinit var engineRef: TransferEngine
 
@@ -88,6 +89,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ivHostQr: ImageView
     private lateinit var tvHostName: TextView
     private lateinit var tvHostPass: TextView
+    private lateinit var tvHostCode: TextView
     private lateinit var cardJoin: View
     private lateinit var tvJoinStatus: TextView
     private lateinit var btnReconnect: View
@@ -204,6 +206,7 @@ class MainActivity : AppCompatActivity() {
         ivHostQr = findViewById(R.id.ivHostQr)
         tvHostName = findViewById(R.id.tvHostName)
         tvHostPass = findViewById(R.id.tvHostPass)
+        tvHostCode = findViewById(R.id.tvHostCode)
         cardJoin = findViewById(R.id.cardJoin)
         tvJoinStatus = findViewById(R.id.tvJoinStatus)
         btnReconnect = findViewById(R.id.btnReconnect)
@@ -233,6 +236,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnSend).setOnClickListener { ensurePermissions { startHosting() } }
         findViewById<View>(R.id.btnReceive).setOnClickListener { ensurePermissions { startScanning() } }
         findViewById<View>(R.id.btnScan).setOnClickListener { ensurePermissions { startScanning() } }
+        findViewById<View>(R.id.btnTypeCode).setOnClickListener { askTypeCode() }
         btnReconnect.setOnClickListener { reconnectSaved() }
         btnStop.setOnClickListener { stopEverything("Stopped") }
         findViewById<View>(R.id.btnHostStop).setOnClickListener { stopEverything("Hotspot closed") }
@@ -420,7 +424,15 @@ class MainActivity : AppCompatActivity() {
         } else {
             pendingAction = action
             val ask = if (askNotif) missing + Manifest.permission.POST_NOTIFICATIONS else missing
-            permissionLauncher.launch(ask.toTypedArray())
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Permission needed")
+                .setMessage(
+                    "FastShare needs the nearby Wi-Fi permission to create or join the direct link " +
+                        "between the two phones. It is used only for that, and your location is never read or stored."
+                )
+                .setPositiveButton("Continue") { _, _ -> permissionLauncher.launch(ask.toTypedArray()) }
+                .setNegativeButton("Cancel", null)
+                .show()
         }
     }
 
@@ -564,6 +576,9 @@ class MainActivity : AppCompatActivity() {
                     }.start()
                     val code = PairCode(ssid, pass, port, appKey, prefName)
                     pair = code
+                    val host = DiscoveryHost(port, appKey.take(4), appKey, prefName)
+                    host.start()
+                    discovery = host
                     showHostCard(code)
                     setStatus("Waiting for the other phone to scan this code…")
                     startKeepAlive()
@@ -585,6 +600,7 @@ class MainActivity : AppCompatActivity() {
         ivHostQr.visibility = if (bmp != null) View.VISIBLE else View.GONE
         tvHostName.text = code.ssid
         tvHostPass.text = code.pass.ifBlank { "(open network)" }
+        tvHostCode.text = appKey.take(4)
         cardHost.visibility = View.VISIBLE
         tvStateTitle.text = "Ready to send"
     }
@@ -605,28 +621,65 @@ class MainActivity : AppCompatActivity() {
                 joinPair(code)
             }
         }, { reason ->
-            tvJoinStatus.text = "$reason You can also paste the code below."
+            tvJoinStatus.text = "$reason Type the 4-character code instead."
             setStatus("Scanner unavailable")
-            askPasteCode()
+            askTypeCode()
         })
     }
 
-    /** Scanner missing: let the user paste the code text instead of typing a Wi-Fi password. */
-    private fun askPasteCode() {
+    /**
+     * Short-code fallback: the receiver types the 4 characters shown on the sender's screen.
+     * Works when both phones are on the same Wi-Fi network; nothing long is ever typed.
+     */
+    private fun askTypeCode() {
         val input = EditText(this).apply {
-            hint = "Paste the FastShare code"
+            hint = "4 characters"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            filters = arrayOf(android.text.InputFilter.LengthFilter(4))
+            setTextColor(getColor(R.color.m_on_surface))
+            textSize = 24f
+            gravity = android.view.Gravity.CENTER
             setPadding(dp(24), dp(16), dp(24), dp(16))
         }
         MaterialAlertDialogBuilder(this)
-            .setTitle("Enter the code")
-            .setMessage("On the other phone tap Copy next to the QR code, then paste it here.")
+            .setTitle("Type the code")
+            .setMessage(
+                "Read the 4 characters from the other phone's screen and type them here.\n\n" +
+                    "Both phones must be on the same Wi-Fi network for this to work."
+            )
             .setView(input)
             .setPositiveButton("Connect") { _, _ ->
-                val code = PairCode.parse(input.text.toString())
-                if (code == null) toast("That code is not valid") else joinPair(code)
+                val code = input.text.toString().trim().uppercase()
+                if (code.length < 4) toast("The code has 4 characters") else connectByCode(code)
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun connectByCode(code: String) {
+        stopEverything(null)
+        mode = Mode.JOINING
+        refreshUi()
+        tvJoinStatus.text = "Looking for the other phone on this Wi-Fi…"
+        setStatus("Looking for the other phone…")
+        Thread {
+            val found = DiscoveryClient.probe(code, 5000)
+            runOnUiThread {
+                if (found == null) {
+                    val msg = "No phone answered. Check that both phones are on the same Wi-Fi, " +
+                        "or scan the QR code instead."
+                    tvJoinStatus.text = msg
+                    setStatus(msg)
+                    mode = Mode.IDLE
+                    refreshUi()
+                } else {
+                    pair = PairCode("", "", found.port, found.key, found.name)
+                    peerName = found.name
+                    tvJoinStatus.text = "Connecting to ${found.name}…"
+                    Thread { connectTo(found.host, found.port, null) }.start()
+                }
+            }
+        }.start()
     }
 
     private fun joinPair(code: PairCode) {
@@ -709,7 +762,10 @@ class MainActivity : AppCompatActivity() {
         val connection = LinkConn(socket)
         mode = Mode.CONNECTED
         peerName = ""
-        engineRef.attach(connection, prefName, appKey, expectedKey)
+        // The phone that hosts the hotspot knows its own key; the other one presents the key it was
+        // given (from the QR code or from the short code), otherwise the host refuses the connection.
+        val myKey = if (expectedKey != null) appKey else (pair?.key ?: appKey)
+        engineRef.attach(connection, prefName, myKey, expectedKey)
         pair?.let { rememberPair(it) }
         applyKeepScreenOn()
         startKeepAlive()
@@ -722,6 +778,8 @@ class MainActivity : AppCompatActivity() {
             engine?.shutdown(message ?: "Stopped")
         } catch (_: Exception) {
         }
+        discovery?.stop()
+        discovery = null
         server?.stop()
         server = null
         hotspot?.stop()
