@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # needed only to publish a GitHub Release when you push a v* tag
+  contents: write   # needed to publish the GitHub Release the in-app updater reads
 
 concurrency:
   group: build-${{ github.ref }}
@@ -19,7 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      # Optional: add these as repository secrets to sign the release APK with your own key.
+      # Optional. Without these the build is signed with the debug key committed in the repo,
+      # which is fixed, so every build installs over the previous one.
       KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -35,7 +36,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # The ubuntu-latest runner already ships the Android SDK, so we only accept licenses.
       - name: Accept Android SDK licenses
         run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
@@ -67,9 +67,18 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
 
-      - name: Publish GitHub Release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*.apk
-          generate_release_notes: true
+      # The in-app updater reads
+      # https://api.github.com/repos/ebrahimeltrawy2008-svg/Fastshare/releases/latest
+      # and downloads the .apk asset, so every build on main publishes a Release.
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION_NAME="2.0.${GITHUB_RUN_NUMBER}"
+          TAG="v${VERSION_NAME}"
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" "dist/FastShare-release.apk#FastShare-${VERSION_NAME}.apk" \
+            --title "FastShare ${VERSION_NAME}" \
+            --notes "Build ${GITHUB_RUN_NUMBER} from commit ${GITHUB_SHA}" \
+            --latest
